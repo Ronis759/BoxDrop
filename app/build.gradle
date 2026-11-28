@@ -9,8 +9,9 @@ android {
         applicationId "ru.ronis759.boxdrop"
         minSdk 21
         targetSdk 33
-        versionCode = 1
-        versionName = "1.0.0"
+        // Version can be overridden from CI: -PVERSION_CODE=2 -PVERSION_NAME=1.0.2
+        versionCode = project.hasProperty('VERSION_CODE') ? project.property('VERSION_CODE').toString().toInteger() : 1
+        versionName = project.hasProperty('VERSION_NAME') ? project.property('VERSION_NAME').toString() : "1.0.0"
     }
 
     buildTypes {
@@ -24,20 +25,6 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11
-    }
-}
-
-// Version can be overridden from CI, e.g.: ./gradlew assembleRelease -PVERSION_CODE=2 -PVERSION_NAME=1.0.2
-project.afterEvaluate {
-    android {
-        defaultConfig {
-            if (project.hasProperty('VERSION_CODE')) {
-                versionCode = project.property('VERSION_CODE').toString().toInteger()
-            }
-            if (project.hasProperty('VERSION_NAME')) {
-                versionName = project.property('VERSION_NAME')
-            }
-        }
     }
 }
 
