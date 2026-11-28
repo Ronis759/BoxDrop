@@ -48,6 +48,10 @@ public class FtpServerManager {
         return ftpServer != null;
     }
 
+    public String getCurrentIp() {
+        return getIpAddress();
+    }
+
     private UserManager createUserManager(String password) {
         UserManager userManager = new UserManager();
         userManager.addUser(USER_NAME, password == null || password.trim().isEmpty() ? "boxdrop" : password);
