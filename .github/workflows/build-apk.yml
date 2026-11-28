@@ -42,6 +42,7 @@ jobs:
 
       - name: Build Release APK
         run: |
+          set +e
           ./gradlew assembleRelease -PVERSION_CODE=${{ env.BOXDROP_VERSION_CODE }} -PVERSION_NAME=1.0.${{ env.BOXDROP_VERSION_CODE }} --stacktrace --warning-mode none > build.log 2>&1
           status=$?
           cat build.log
