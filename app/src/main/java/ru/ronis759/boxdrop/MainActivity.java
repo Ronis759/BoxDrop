@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.Button;
@@ -54,8 +55,8 @@ public class MainActivity extends Activity {
     private Button stopButton;
     private Button checkUpdateButton;
     private ImageView qrImageView;
-
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private boolean pendingStart = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -95,6 +96,16 @@ public class MainActivity extends Activity {
         });
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // When the user returns from the storage settings, continue the pending start
+        if (pendingStart && hasStoragePermission()) {
+            pendingStart = false;
+            startServerNow();
+        }
+    }
+
     private void loadSettings() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         String port = prefs.getString(KEY_PORT, DEFAULT_PORT);
@@ -105,12 +116,23 @@ public class MainActivity extends Activity {
     }
 
     private void startFtpServer() {
-        // Storage access is required to list and copy files
-        if (!hasStoragePermission()) {
-            requestStoragePermission();
+        if (hasStoragePermission()) {
+            pendingStart = false;
+            startServerNow();
             return;
         }
+        pendingStart = true;
+        boolean opened = requestStoragePermission();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !opened) {
+            // Settings page is unavailable (happens on TV boxes) - start anyway
+            pendingStart = false;
+            Toast.makeText(this, R.string.storage_no_settings, Toast.LENGTH_LONG).show();
+            startServerNow();
+        }
+        // For Android < 11: wait for the permission dialog result
+    }
 
+    private void startServerNow() {
         int port;
         try {
             port = Integer.parseInt(portEditText.getText().toString().trim());
@@ -123,7 +145,15 @@ public class MainActivity extends Activity {
         }
 
         String password = passwordEditText.getText().toString().trim();
-        ftpServerManager.start(port, password);
+
+        try {
+            ftpServerManager.start(port, password);
+        } catch (Exception e) {
+            // Show the error on screen instead of crashing
+            statusTextView.setText(getString(R.string.start_error, e.toString()));
+            Toast.makeText(this, getString(R.string.start_error, e.getMessage()), Toast.LENGTH_LONG).show();
+            return;
+        }
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         prefs.edit().putString(KEY_PORT, String.valueOf(port)).putString(KEY_PASSWORD, password).apply();
@@ -149,18 +179,30 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    private void requestStoragePermission() {
+    /**
+     * Best-effort storage permission request.
+     * Returns true when a settings screen or permission dialog was opened.
+     */
+    private boolean requestStoragePermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                         Uri.parse("package:" + getPackageName()));
                 startActivity(intent);
-            } catch (Exception e) {
-                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                Toast.makeText(this, R.string.grant_all_files, Toast.LENGTH_LONG).show();
+                return true;
+            } catch (Exception e1) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    Toast.makeText(this, R.string.grant_all_files, Toast.LENGTH_LONG).show();
+                    return true;
+                } catch (Exception e2) {
+                    return false;
+                }
             }
-            Toast.makeText(this, R.string.grant_all_files, Toast.LENGTH_LONG).show();
         } else {
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_WRITE_STORAGE);
+            return true;
         }
     }
 
@@ -168,8 +210,10 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         if (requestCode == REQUEST_WRITE_STORAGE) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                startFtpServer();
+                pendingStart = false;
+                startServerNow();
             } else {
+                pendingStart = false;
                 Toast.makeText(this, R.string.storage_denied, Toast.LENGTH_LONG).show();
             }
         } else {
@@ -178,7 +222,11 @@ public class MainActivity extends Activity {
     }
 
     private void stopFtpServer() {
-        ftpServerManager.stop();
+        try {
+            ftpServerManager.stop();
+        } catch (Exception e) {
+            // Ignore stop errors
+        }
         statusTextView.setText(R.string.status_stopped);
         qrImageView.setVisibility(View.GONE);
     }

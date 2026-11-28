@@ -1,7 +1,6 @@
 package ru.ronis759.boxdrop;
 
 import android.content.Context;
-import android.net.wifi.WifiManager;
 import android.os.Environment;
 import android.util.Log;
 import com.stupidbeauty.ftpserver.lib.ErrorListener;
@@ -94,25 +93,6 @@ public class FtpServerManager {
 
         List<String> result = new ArrayList<>(preferred);
         result.addAll(others);
-
-        if (result.isEmpty()) {
-            // Fallback: WifiManager returns the IP in little-endian order (lowest byte first)
-            try {
-                WifiManager wifiManager = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
-                int ipAddressInt = wifiManager.getConnectionInfo().getIpAddress();
-                if (ipAddressInt != 0) {
-                    byte[] bytes = new byte[]{
-                            (byte) (ipAddressInt & 0xff),
-                            (byte) ((ipAddressInt >> 8) & 0xff),
-                            (byte) ((ipAddressInt >> 16) & 0xff),
-                            (byte) ((ipAddressInt >> 24) & 0xff)
-                    };
-                    result.add(InetAddress.getByAddress(bytes).getHostAddress());
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "WifiManager fallback failed", e);
-            }
-        }
         return result;
     }
 

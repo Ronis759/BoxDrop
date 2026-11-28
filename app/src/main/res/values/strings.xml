@@ -1,18 +1,19 @@
 <resources>
     <string name="app_name">BoxDrop</string>
-    <string name="status_stopped">FTP server is stopped</string>
-    <string name="status_started">FTP server is running</string>
-    <string name="start_server">Start FTP server</string>
-    <string name="stop_server">Stop FTP server</string>
-    <string name="port">Port</string>
-    <string name="password">Password</string>
-    <string name="error_port">Invalid port</string>
-    <string name="grant_all_files">Please allow "All files access" for BoxDrop, then press Start again</string>
-    <string name="storage_denied">Storage permission denied - cannot access files</string>
-    <string name="check_update">Check for updates</string>
-    <string name="status_running">FTP server is running on %1$s:%2$d</string>
-    <string name="status_creds">Login: %1$s  Password: %2$s</string>
-    <string name="update_available">Update available: %1$s. Download?</string>
-    <string name="update_no">You have the latest version</string>
-    <string name="update_error">Failed to check updates</string>
+    <string name="status_stopped">Сервер остановлен</string>
+    <string name="status_running">Сервер работает: %1$s:%2$d</string>
+    <string name="status_creds">Логин: %1$s   Пароль: %2$s</string>
+    <string name="start_server">Запустить сервер</string>
+    <string name="stop_server">Остановить сервер</string>
+    <string name="port">Порт</string>
+    <string name="password">Пароль</string>
+    <string name="error_port">Неверный порт (1–65535)</string>
+    <string name="check_update">Проверить обновления</string>
+    <string name="update_available">Доступна новая версия: %1$s.\nОткрыть страницу загрузки?</string>
+    <string name="update_no">У вас последняя версия</string>
+    <string name="update_error">Не удалось проверить обновления</string>
+    <string name="grant_all_files">Разрешите BoxDrop доступ ко всем файлам и вернитесь в приложение</string>
+    <string name="storage_denied">Нет доступа к файлам — папки могут быть пустыми</string>
+    <string name="storage_no_settings">Не удалось открыть настройки доступа. Запускаю без полного доступа — папки могут быть пустыми</string>
+    <string name="start_error">Ошибка запуска: %1$s</string>
 </resources>
