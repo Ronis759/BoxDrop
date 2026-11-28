@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">BoxDrop</string>
+    <string name="status_stopped">FTP server is stopped</string>
+    <string name="status_started">FTP server is running</string>
+    <string name="start_server">Start FTP server</string>
+    <string name="stop_server">Stop FTP server</string>
+    <string name="port">Port</string>
+    <string name="password">Password</string>
+    <string name="error_port">Invalid port</string>
+</resources>
