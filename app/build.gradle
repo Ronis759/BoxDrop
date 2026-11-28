@@ -14,9 +14,18 @@ android {
         versionName = project.hasProperty('VERSION_NAME') ? project.property('VERSION_NAME').toString() : "1.0.0"
     }
 
+    signingConfigs {
+        release {
+            storeFile file('boxdrop-release.keystore')
+            storePassword 'BoxDrop2026'
+            keyAlias 'boxdrop'
+            keyPassword 'BoxDrop2026'
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
