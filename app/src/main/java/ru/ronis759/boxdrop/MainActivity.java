@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        String password = passwordEditText.getText().toString();
+        String password = passwordEditText.getText().toString().trim();
         ftpServerManager.start(port, password);
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -130,7 +130,9 @@ public class MainActivity extends Activity {
 
         List<String> ips = ftpServerManager.getAllIps();
         String ipDisplay = ips.isEmpty() ? "127.0.0.1" : TextUtils.join("  /  ", ips);
-        statusTextView.setText(getString(R.string.status_running, ipDisplay, port));
+        statusTextView.setText(getString(R.string.status_running, ipDisplay, port)
+                + "\n"
+                + getString(R.string.status_creds, FtpServerManager.USER_NAME, password));
 
         String qrIp = ips.isEmpty() ? "127.0.0.1" : ips.get(0);
         generateQrCode("ftp://" + FtpServerManager.USER_NAME + ":" + password + "@" + qrIp + ":" + port);
