@@ -37,10 +37,23 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
+      - name: Set version
+        run: echo "BOXDROP_VERSION_CODE=${{ github.run_number }}" >> $GITHUB_ENV
+
       - name: Build Release APK
-        run: ./gradlew assembleRelease --warning-mode none
+        run: |
+          ./gradlew assembleRelease -PVERSION_CODE=${{ env.BOXDROP_VERSION_CODE }} -PVERSION_NAME=1.0.${{ env.BOXDROP_VERSION_CODE }} --stacktrace --warning-mode none > build.log 2>&1
+          cat build.log
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boxdrop-build-log
+          path: build.log
 
       - name: Upload Release APK artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: BoxDrop-release
