@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Background -->
+    <path
+        android:fillColor="#FF0F172A"
+        android:pathData="M0,0 H320 V180 H0 Z" />
+    <!-- Box -->
+    <path
+        android:fillColor="#FF3B82F6"
+        android:pathData="M90,70 H230 V150 H90 Z" />
+    <!-- Box lid highlight -->
+    <path
+        android:fillColor="#FF60A5FA"
+        android:pathData="M90,70 H230 V82 H90 Z" />
+    <!-- Drop arrow -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M145,30 h30 v50 h25 l-40,40 l-40,-40 h25 z" />
+</vector>
