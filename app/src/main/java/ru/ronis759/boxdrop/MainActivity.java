@@ -48,11 +48,13 @@ public class MainActivity extends Activity {
     public static final String PREFS_NAME = "boxdrop_prefs";
     public static final String KEY_PORT = "ftp_port";
     public static final String KEY_PASSWORD = "ftp_password";
+    public static final String KEY_TREE_DOC_ID = "tree_doc_id";
     public static final String DEFAULT_PORT = "2121";
     public static final String DEFAULT_PASSWORD = "boxdrop";
     public static final String GITHUB_LATEST_RELEASE = "https://api.github.com/repos/Ronis759/BoxDrop/releases/latest";
 
     private static final int REQUEST_WRITE_STORAGE = 1001;
+    private static final int REQUEST_PICK_FOLDER = 2001;
 
     private FtpServerManager ftpServerManager;
     private TextView statusTextView;
@@ -62,10 +64,12 @@ public class MainActivity extends Activity {
     private Button stopButton;
     private Button checkUpdateButton;
     private Button fullAccessButton;
+    private Button pickFolderButton;
     private ImageView qrImageView;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean pendingStart = false;
     private boolean fullAccess = false;
+    private boolean pickingFolder = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -108,8 +112,15 @@ public class MainActivity extends Activity {
         fullAccessButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                pendingStart = false;
                 requestFullAccess();
+            }
+        });
+
+        pickFolderButton = (Button) findViewById(R.id.pickFolderButton);
+        pickFolderButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                launchFolderPicker();
             }
         });
 
@@ -124,7 +135,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        // User returned from settings - refresh the permission state
         refreshFullAccessState();
         // Continue the pending start (user pressed Start, went to settings, came back)
         if (pendingStart && fullAccess) {
@@ -157,9 +167,8 @@ public class MainActivity extends Activity {
 
     /**
      * Opens the system settings for full storage access.
-     * Returns true when a settings screen or permission dialog was opened.
      */
-    private boolean requestFullAccess() {
+    private void requestFullAccess() {
         boolean opened = false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
@@ -185,7 +194,6 @@ public class MainActivity extends Activity {
         if (!opened) {
             Toast.makeText(this, R.string.full_access_open_fail, Toast.LENGTH_LONG).show();
         }
-        return opened;
     }
 
     @Override
@@ -194,16 +202,50 @@ public class MainActivity extends Activity {
             refreshFullAccessState();
             if (fullAccess) {
                 Toast.makeText(this, R.string.full_access_on, Toast.LENGTH_SHORT).show();
-                if (pendingStart) {
-                    pendingStart = false;
-                    startServerNow();
-                }
             } else {
-                pendingStart = false;
                 Toast.makeText(this, R.string.storage_denied, Toast.LENGTH_LONG).show();
             }
         } else {
             super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        }
+    }
+
+    // ===== SAF folder picker (with permission granted it may work on TV boxes) =====
+
+    private void launchFolderPicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            startActivityForResult(intent, REQUEST_PICK_FOLDER);
+            pickingFolder = true;
+        } catch (Exception e) {
+            pickingFolder = false;
+            Toast.makeText(this, R.string.picker_not_available, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQUEST_PICK_FOLDER && pickingFolder) {
+            pickingFolder = false;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri treeUri = data.getData();
+                String docId = null;
+                try {
+                    docId = android.provider.DocumentsContract.getTreeDocumentId(treeUri);
+                } catch (Exception ignored) {
+                }
+                if (docId != null) {
+                    SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                    prefs.edit().putString(KEY_TREE_DOC_ID, docId).apply();
+                    Toast.makeText(this, getString(R.string.picker_ok, docId), Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, R.string.picker_bad_uri, Toast.LENGTH_LONG).show();
+                }
+            } else {
+                Toast.makeText(this, R.string.picker_cancelled, Toast.LENGTH_SHORT).show();
+            }
+        } else {
+            super.onActivityResult(requestCode, resultCode, data);
         }
     }
 
@@ -216,12 +258,7 @@ public class MainActivity extends Activity {
             // Without storage access folders will be empty - ask for permission first
             pendingStart = true;
             Toast.makeText(this, R.string.need_access_warning, Toast.LENGTH_LONG).show();
-            boolean opened = requestFullAccess();
-            if (!opened) {
-                // Settings cannot be opened on this box - fall back to the app folder and start
-                pendingStart = false;
-                startServerNow();
-            }
+            requestFullAccess();
             return;
         }
 
@@ -242,31 +279,100 @@ public class MainActivity extends Activity {
 
         String password = passwordEditText.getText().toString().trim();
 
+        // Storage tree doc id: saved from the SAF picker, or fall back to known variants
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        String savedDocId = prefs.getString(KEY_TREE_DOC_ID, null);
+
         File root;
-        try {
-            root = ftpServerManager.start(port, password, fullAccess);
-        } catch (Exception e) {
-            statusTextView.setText(getString(R.string.start_error, e.toString()));
-            Toast.makeText(this, getString(R.string.start_error, e.getMessage()), Toast.LENGTH_LONG).show();
-            return;
+        String mountInfo;
+        if (savedDocId != null) {
+            root = ftpServerManager.start(port, password, savedDocId);
+            String err = ftpServerManager.getLastMountError();
+            mountInfo = "SAF:" + savedDocId + (err != null ? " ОШИБКА: " + err : "");
+        } else {
+            // Try the first known doc id; the diagnostics will show whether it worked
+            root = ftpServerManager.start(port, password, FtpServerManager.TREE_DOCUMENT_IDS[0]);
+            String err = ftpServerManager.getLastMountError();
+            mountInfo = "SAF:" + FtpServerManager.TREE_DOCUMENT_IDS[0] + (err != null ? " ОШИБКА: " + err : " (проверь папки)");
         }
 
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        prefs.edit().putString(KEY_PORT, String.valueOf(port)).putString(KEY_PASSWORD, password).apply();
+        SharedPreferences.Editor ed = prefs.edit();
+        ed.putString(KEY_PORT, String.valueOf(port));
+        ed.putString(KEY_PASSWORD, password);
+        ed.apply();
 
         List<String> ips = ftpServerManager.getAllIps();
         String ipDisplay = ips.isEmpty() ? "127.0.0.1" : TextUtils.join("  /  ", ips);
-        String folderDisplay = fullAccess ? FtpServerManager.FULL_ACCESS_ROOT : root.getAbsolutePath();
-        String folderName = fullAccess ? getString(R.string.full_storage) : getString(R.string.app_folder_only);
         statusTextView.setText(getString(R.string.status_running, ipDisplay, port)
                 + "\n"
                 + getString(R.string.status_creds, FtpServerManager.USER_NAME, password)
                 + "\n"
-                + getString(R.string.folder_line, folderDisplay)
-                + " (" + folderName + ")");
+                + mountInfo
+                + "\n"
+                + getString(R.string.folder_line, root.getAbsolutePath()));
 
         String qrIp = ips.isEmpty() ? "127.0.0.1" : ips.get(0);
         generateQrCode("ftp://" + FtpServerManager.USER_NAME + ":" + password + "@" + qrIp + ":" + port);
+
+        // If the first known doc id failed, try the remaining ones right away
+        if (savedDocId == null && ftpServerManager.getLastMountError() != null) {
+            tryRemainingDocIds(port, password);
+        }
+    }
+
+    private void tryRemainingDocIds(final int port, final String password) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String working = null;
+                String lastErr = null;
+                for (String docId : FtpServerManager.TREE_DOCUMENT_IDS) {
+                    // stop() inside start() shuts the previous server down
+                    ftpServerManager.start(port, password, docId);
+                    lastErr = ftpServerManager.getLastMountError();
+                    if (lastErr == null) {
+                        working = docId;
+                        break;
+                    }
+                }
+                final String fWorking = working;
+                final String fLastErr = lastErr;
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (fWorking != null) {
+                            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                            prefs.edit().putString(KEY_TREE_DOC_ID, fWorking).apply();
+                            updateStatusLine("SAF:" + fWorking + " ✓");
+                        } else {
+                            updateStatusLine("SAF: не сработал ни один вариант. Ошибка: " + fLastErr
+                                    + "\nНажми «Выбрать папку» и выбери «Внутренняя память»");
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void updateStatusLine(String mountLine) {
+        String current = statusTextView.getText().toString();
+        // Replace or append the mount info line
+        String[] lines = current.split("\n");
+        StringBuilder sb = new StringBuilder();
+        boolean replaced = false;
+        for (String line : lines) {
+            if (line.startsWith("SAF:")) {
+                sb.append(mountLine);
+                replaced = true;
+            } else {
+                sb.append(line);
+            }
+            sb.append("\n");
+        }
+        if (!replaced) {
+            sb.append(mountLine);
+        }
+        statusTextView.setText(sb.toString().trim());
     }
 
     private void stopFtpServer() {

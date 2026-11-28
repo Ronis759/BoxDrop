@@ -24,9 +24,20 @@ public class FtpServerManager {
     private static final String TAG = "BoxDropFtpServer";
     private static final String EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents";
 
+    /** Known tree document IDs for the primary shared storage on different devices. */
+    public static final String[] TREE_DOCUMENT_IDS = {
+            "primary:",
+            "sdcard:",
+            "internal:",
+            "emulated:0;",
+            "emulated:0"
+    };
+
     private FtpServer ftpServer;
     private final Context context;
     private File rootDir;
+    private String lastMountError = null;
+    private String mountedDocId = null;
 
     public FtpServerManager(Context context) {
         this.context = context;
@@ -36,22 +47,33 @@ public class FtpServerManager {
      * Standard SAF tree URI of the primary shared storage.
      * Built manually - the SAF picker dialog is not available on many TV boxes.
      */
-    public static Uri getPrimaryStorageTreeUri() {
-        return DocumentsContract.buildTreeDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:");
+    public static Uri buildTreeUri(String docId) {
+        return DocumentsContract.buildTreeDocumentUri(EXTERNAL_STORAGE_AUTHORITY, docId);
+    }
+
+    public String getLastMountError() {
+        return lastMountError;
+    }
+
+    public String getMountedDocId() {
+        return mountedDocId;
     }
 
     /**
      * Start the FTP server.
      *
-     * @param fullAccess true - the whole shared storage is exposed via SAF virtual paths;
-     *                   false - use the app folder (always accessible, no permissions).
+     * @param treeDocId SAF tree document id of the storage root (e.g. "primary:"),
+     *                  or null to use the app-private folder as root.
      * @return the root folder actually used by the server.
      */
-    public File start(int port, String password, boolean fullAccess) {
+    public File start(int port, String password, String treeDocId) {
         stop();
 
+        lastMountError = null;
+        mountedDocId = null;
+
         File root;
-        if (fullAccess) {
+        if (treeDocId != null) {
             // Dummy physical root: ALL FTP paths resolve through SAF virtual paths,
             // so subdirectories work via DocumentFile (works on Android TV boxes)
             root = new File(context.getFilesDir(), "ftp_virtual_root");
@@ -79,15 +101,18 @@ public class FtpServerManager {
         server.setAutoDetectIp(true);
         server.setUserManager(createUserManager(password));
 
-        if (fullAccess) {
-            // Mount the primary storage tree URI at the FTP root.
+        if (treeDocId != null) {
+            // Mount the storage tree URI at the FTP root.
             // takePermission=false: the tree URI is built manually (no SAF picker on TV boxes),
             // access is allowed by the storage permission the user granted.
             try {
-                server.mountVirtualPath("/", getPrimaryStorageTreeUri(), false);
-                Log.i(TAG, "Virtual path mounted for full storage access");
+                Uri treeUri = buildTreeUri(treeDocId);
+                server.mountVirtualPath("/", treeUri, false);
+                mountedDocId = treeDocId;
+                Log.i(TAG, "Virtual path mounted, docId: " + treeDocId);
             } catch (Exception e) {
-                Log.e(TAG, "mountVirtualPath failed", e);
+                lastMountError = e.getClass().getSimpleName() + ": " + e.getMessage();
+                Log.e(TAG, "mountVirtualPath failed for " + treeDocId, e);
             }
         }
 

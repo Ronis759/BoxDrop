@@ -18,10 +18,15 @@
     <string name="start_error">Ошибка запуска: %1$s</string>
     <string name="folder_line">Папка: %1$s</string>
     <string name="full_access_btn">Полный доступ ко всей памяти</string>
+    <string name="pick_folder_btn">Выбрать папку (SAF)</string>
     <string name="full_access_on">Полный доступ включён — используется вся память</string>
     <string name="full_access_settings_hint">Разрешите доступ ко всем файлам и вернитесь в приложение</string>
     <string name="full_access_open_fail">Не удалось открыть настройки полного доступа. Файлы копируйте в папку приложения</string>
     <string name="need_access_warning">Нужен доступ к файлам! Разреши доступ в открывшихся настройках — сервер запустится автоматически после возврата</string>
+    <string name="picker_not_available">Системный выбор папки недоступен на этом устройстве</string>
+    <string name="picker_ok">Папка выбрана: %1$s. Нажми «Запустить сервер»</string>
+    <string name="picker_bad_uri">Не удалось определить выбранную папку</string>
+    <string name="picker_cancelled">Выбор папки отменён</string>
     <string name="full_storage">вся память</string>
     <string name="app_folder_only">папка приложения</string>
     <string name="pick_folder_hint">Выберите «Внутренняя память» (Internal storage) в следующем окне — это даст доступ ко всем файлам</string>
