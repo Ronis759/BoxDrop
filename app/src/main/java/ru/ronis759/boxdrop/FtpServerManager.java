@@ -32,7 +32,6 @@ public class FtpServerManager {
 
         server.setRootDirectory(Environment.getExternalStorageDirectory());
         server.setAutoDetectIp(true);
-        server.setAllowAnonymous(false);
         server.setUserManager(createUserManager(password));
 
         this.ftpServer = server;
