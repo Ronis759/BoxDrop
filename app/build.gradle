@@ -29,6 +29,6 @@ android {
 }
 
 dependencies {
-    implementation 'androidx.leanback:leanback:1.1.0'
+    implementation 'androidx.leanback:leanback:1.0.0'
     implementation 'com.github.hxcan:ftpserver:2026.5.14'
 }
