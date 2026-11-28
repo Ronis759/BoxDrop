@@ -71,6 +71,8 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v1
         with:
+          tag_name: v1.0.${{ env.BOXDROP_VERSION_CODE }}
+          name: BoxDrop v1.0.${{ env.BOXDROP_VERSION_CODE }}
           files: app/build/outputs/apk/release/*.apk
           body: |
             BoxDrop build from commit ${{ github.sha }}
