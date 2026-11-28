@@ -1,7 +1,6 @@
 package ru.ronis759.boxdrop;
 
 import android.content.Context;
-import android.net.Uri;
 import android.util.Log;
 import com.stupidbeauty.ftpserver.lib.ErrorListener;
 import com.stupidbeauty.ftpserver.lib.FtpServer;
@@ -18,11 +17,13 @@ import java.util.List;
 public class FtpServerManager {
 
     public static final String USER_NAME = "boxdrop";
+    public static final String FULL_ACCESS_ROOT = "/storage/emulated/0";
 
     private static final String TAG = "BoxDropFtpServer";
 
     private FtpServer ftpServer;
     private final Context context;
+    private File rootDir;
 
     public FtpServerManager(Context context) {
         this.context = context;
@@ -31,24 +32,25 @@ public class FtpServerManager {
     /**
      * Start the FTP server.
      *
-     * @param treeUri SAF tree URI chosen by the user (gives full storage access),
-     *                or null to use the app-private folder as root.
+     * @param fullAccess true - use the whole shared storage (/storage/emulated/0),
+     *                   false - use the app folder (always accessible, no permissions).
+     * @return the root folder actually used.
      */
-    public void start(int port, String password, Uri treeUri) {
+    public File start(int port, String password, boolean fullAccess) {
         stop();
 
         File root;
-        if (treeUri != null) {
-            // Real path is used for path resolution; SAF access is mounted below
-            root = new File("/storage/emulated/0");
+        if (fullAccess) {
+            root = new File(FULL_ACCESS_ROOT);
         } else {
-            // Fallback: app-private folder (always accessible, no permissions needed)
+            // App folder on shared storage - writable without any permissions
             File external = context.getExternalFilesDir(null);
             root = external != null ? external : new File(context.getFilesDir(), "ftp");
             if (!root.exists() && !root.mkdirs()) {
                 root = context.getFilesDir();
             }
         }
+        rootDir = root;
 
         FtpServer server = new FtpServer("0.0.0.0", port, context, true, new ErrorListener() {
             @Override
@@ -61,16 +63,12 @@ public class FtpServerManager {
         server.setAutoDetectIp(true);
         server.setUserManager(createUserManager(password));
 
-        if (treeUri != null) {
-            // Mount the SAF tree URI at the FTP root - gives read/write access via DocumentFile
-            try {
-                server.mountVirtualPath("/", treeUri);
-            } catch (Exception e) {
-                Log.e(TAG, "mountVirtualPath failed", e);
-            }
-        }
-
         this.ftpServer = server;
+        return root;
+    }
+
+    public File getRootDir() {
+        return rootDir;
     }
 
     public void stop() {

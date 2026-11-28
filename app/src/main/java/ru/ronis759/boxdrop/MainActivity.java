@@ -48,13 +48,11 @@ public class MainActivity extends Activity {
     public static final String PREFS_NAME = "boxdrop_prefs";
     public static final String KEY_PORT = "ftp_port";
     public static final String KEY_PASSWORD = "ftp_password";
-    public static final String KEY_TREE_URI = "tree_uri";
     public static final String DEFAULT_PORT = "2121";
     public static final String DEFAULT_PASSWORD = "boxdrop";
     public static final String GITHUB_LATEST_RELEASE = "https://api.github.com/repos/Ronis759/BoxDrop/releases/latest";
 
     private static final int REQUEST_WRITE_STORAGE = 1001;
-    private static final int REQUEST_PICK_FOLDER = 2001;
 
     private FtpServerManager ftpServerManager;
     private TextView statusTextView;
@@ -63,10 +61,12 @@ public class MainActivity extends Activity {
     private Button startButton;
     private Button stopButton;
     private Button checkUpdateButton;
-    private Button pickFolderButton;
+    private Button fullAccessButton;
     private ImageView qrImageView;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean pendingStart = false;
+    private boolean pendingFullAccess = false;
+    private boolean fullAccess = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         startButton = (Button) findViewById(R.id.startButton);
         stopButton = (Button) findViewById(R.id.stopButton);
         checkUpdateButton = (Button) findViewById(R.id.checkUpdateButton);
-        pickFolderButton = (Button) findViewById(R.id.pickFolderButton);
+        fullAccessButton = (Button) findViewById(R.id.fullAccessButton);
         qrImageView = (ImageView) findViewById(R.id.qrImageView);
 
         ftpServerManager = new FtpServerManager(this);
@@ -106,25 +106,28 @@ public class MainActivity extends Activity {
             }
         });
 
-        pickFolderButton.setOnClickListener(new View.OnClickListener() {
+        fullAccessButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                launchFolderPicker();
+                enableFullAccess();
             }
         });
-
-        // First launch: automatically ask the user to pick the storage folder (one click)
-        if (loadTreeUri() == null) {
-            Toast.makeText(this, R.string.pick_folder_hint, Toast.LENGTH_LONG).show();
-            launchFolderPicker();
-        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        // When the user returns from the storage settings, continue the pending start
-        if (pendingStart && hasStoragePermission()) {
+        // When the user returns from the full access settings page
+        if (pendingFullAccess && hasStoragePermission()) {
+            pendingFullAccess = false;
+            fullAccess = true;
+            Toast.makeText(this, R.string.full_access_on, Toast.LENGTH_SHORT).show();
+            if (ftpServerManager.isRunning()) {
+                restartServer();
+            }
+        }
+        // Continue the pending start
+        if (pendingStart) {
             pendingStart = false;
             startServerNow();
         }
@@ -139,76 +142,10 @@ public class MainActivity extends Activity {
         statusTextView.setText(R.string.status_stopped);
     }
 
-    // ===== Folder access (SAF) =====
-
-    private void launchFolderPicker() {
-        try {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-            startActivityForResult(intent, REQUEST_PICK_FOLDER);
-        } catch (Exception e) {
-            Toast.makeText(this, R.string.using_app_folder, Toast.LENGTH_LONG).show();
-        }
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        if (requestCode == REQUEST_PICK_FOLDER) {
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                Uri uri = data.getData();
-                try {
-                    final int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION
-                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-                    getContentResolver().takePersistableUriPermission(uri, takeFlags);
-                } catch (Exception e) {
-                    // Persistable grant may fail on some devices; URI still saved
-                }
-                SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-                prefs.edit().putString(KEY_TREE_URI, uri.toString()).apply();
-                Toast.makeText(this, R.string.folder_saved, Toast.LENGTH_SHORT).show();
-            } else {
-                // User cancelled - app-private folder will be used
-                Toast.makeText(this, R.string.using_app_folder, Toast.LENGTH_LONG).show();
-            }
-            if (pendingStart) {
-                pendingStart = false;
-                startServerNow();
-            }
-        } else {
-            super.onActivityResult(requestCode, resultCode, data);
-        }
-    }
-
-    private Uri loadTreeUri() {
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        String saved = prefs.getString(KEY_TREE_URI, null);
-        if (saved == null) {
-            return null;
-        }
-        try {
-            return Uri.parse(saved);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
     // ===== FTP server =====
 
     private void startFtpServer() {
-        if (hasStoragePermission()) {
-            pendingStart = false;
-            startServerNow();
-            return;
-        }
-        pendingStart = true;
-        boolean opened = requestStoragePermission();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !opened) {
-            // Settings page is unavailable (happens on TV boxes) - start anyway,
-            // SAF folder (chosen at first launch) provides the access
-            pendingStart = false;
-            Toast.makeText(this, R.string.storage_no_settings, Toast.LENGTH_LONG).show();
-            startServerNow();
-        }
-        // For Android < 11: wait for the permission dialog result
+        startServerNow();
     }
 
     private void startServerNow() {
@@ -224,10 +161,10 @@ public class MainActivity extends Activity {
         }
 
         String password = passwordEditText.getText().toString().trim();
-        Uri treeUri = loadTreeUri();
 
+        File root;
         try {
-            ftpServerManager.start(port, password, treeUri);
+            root = ftpServerManager.start(port, password, fullAccess);
         } catch (Exception e) {
             // Show the error on screen instead of crashing
             statusTextView.setText(getString(R.string.start_error, e.toString()));
@@ -243,10 +180,57 @@ public class MainActivity extends Activity {
         statusTextView.setText(getString(R.string.status_running, ipDisplay, port)
                 + "\n"
                 + getString(R.string.status_creds, FtpServerManager.USER_NAME, password)
-                + (treeUri == null ? "\n" + getString(R.string.using_app_folder) : ""));
+                + "\n"
+                + getString(R.string.folder_line, root.getAbsolutePath()));
 
         String qrIp = ips.isEmpty() ? "127.0.0.1" : ips.get(0);
         generateQrCode("ftp://" + FtpServerManager.USER_NAME + ":" + password + "@" + qrIp + ":" + port);
+    }
+
+    private void restartServer() {
+        if (!ftpServerManager.isRunning()) {
+            return;
+        }
+        int port;
+        try {
+            port = Integer.parseInt(portEditText.getText().toString().trim());
+        } catch (Exception e) {
+            return;
+        }
+        String password = passwordEditText.getText().toString().trim();
+        File root;
+        try {
+            root = ftpServerManager.start(port, password, fullAccess);
+        } catch (Exception e) {
+            statusTextView.setText(getString(R.string.start_error, e.toString()));
+            return;
+        }
+        List<String> ips = ftpServerManager.getAllIps();
+        String ipDisplay = ips.isEmpty() ? "127.0.0.1" : TextUtils.join("  /  ", ips);
+        statusTextView.setText(getString(R.string.status_running, ipDisplay, port)
+                + "\n"
+                + getString(R.string.status_creds, FtpServerManager.USER_NAME, password)
+                + "\n"
+                + getString(R.string.folder_line, root.getAbsolutePath()));
+    }
+
+    // ===== Full storage access =====
+
+    private void enableFullAccess() {
+        if (hasStoragePermission()) {
+            fullAccess = true;
+            Toast.makeText(this, R.string.full_access_on, Toast.LENGTH_SHORT).show();
+            if (ftpServerManager.isRunning()) {
+                restartServer();
+            }
+            return;
+        }
+        pendingFullAccess = true;
+        boolean opened = requestStoragePermission();
+        if (!opened) {
+            pendingFullAccess = false;
+            Toast.makeText(this, R.string.full_access_open_fail, Toast.LENGTH_LONG).show();
+        }
     }
 
     private boolean hasStoragePermission() {
@@ -270,12 +254,12 @@ public class MainActivity extends Activity {
                 Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                         Uri.parse("package:" + getPackageName()));
                 startActivity(intent);
-                Toast.makeText(this, R.string.grant_all_files, Toast.LENGTH_LONG).show();
+                Toast.makeText(this, R.string.full_access_settings_hint, Toast.LENGTH_LONG).show();
                 return true;
             } catch (Exception e1) {
                 try {
                     startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                    Toast.makeText(this, R.string.grant_all_files, Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, R.string.full_access_settings_hint, Toast.LENGTH_LONG).show();
                     return true;
                 } catch (Exception e2) {
                     return false;
@@ -291,10 +275,12 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         if (requestCode == REQUEST_WRITE_STORAGE) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                pendingStart = false;
-                startServerNow();
+                fullAccess = true;
+                Toast.makeText(this, R.string.full_access_on, Toast.LENGTH_SHORT).show();
+                if (ftpServerManager.isRunning()) {
+                    restartServer();
+                }
             } else {
-                pendingStart = false;
                 Toast.makeText(this, R.string.storage_denied, Toast.LENGTH_LONG).show();
             }
         } else {

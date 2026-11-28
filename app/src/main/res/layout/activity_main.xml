@@ -59,11 +59,11 @@
         android:text="@string/stop_server" />
 
     <Button
-        android:id="@+id/pickFolderButton"
+        android:id="@+id/fullAccessButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="@string/choose_folder_btn" />
+        android:text="@string/full_access_btn" />
 
     <ImageView
         android:id="@+id/qrImageView"

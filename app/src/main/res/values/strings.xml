@@ -16,6 +16,11 @@
     <string name="storage_denied">Нет доступа к файлам — папки могут быть пустыми</string>
     <string name="storage_no_settings">Не удалось открыть настройки доступа. Запускаю без полного доступа — папки могут быть пустыми</string>
     <string name="start_error">Ошибка запуска: %1$s</string>
+    <string name="folder_line">Папка: %1$s</string>
+    <string name="full_access_btn">Полный доступ ко всей памяти</string>
+    <string name="full_access_on">Полный доступ включён — используется вся память</string>
+    <string name="full_access_settings_hint">Разрешите доступ ко всем файлам и вернитесь в приложение</string>
+    <string name="full_access_open_fail">Не удалось открыть настройки полного доступа. Файлы копируйте в папку приложения</string>
     <string name="pick_folder_hint">Выберите «Внутренняя память» (Internal storage) в следующем окне — это даст доступ ко всем файлам</string>
     <string name="folder_saved">Папка доступа сохранена</string>
     <string name="using_app_folder">Используется папка приложения (ограниченный доступ)</string>
