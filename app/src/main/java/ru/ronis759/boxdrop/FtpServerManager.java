@@ -1,6 +1,8 @@
 package ru.ronis759.boxdrop;
 
 import android.content.Context;
+import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.util.Log;
 import com.stupidbeauty.ftpserver.lib.ErrorListener;
 import com.stupidbeauty.ftpserver.lib.FtpServer;
@@ -20,6 +22,7 @@ public class FtpServerManager {
     public static final String FULL_ACCESS_ROOT = "/storage/emulated/0";
 
     private static final String TAG = "BoxDropFtpServer";
+    private static final String EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents";
 
     private FtpServer ftpServer;
     private final Context context;
@@ -30,18 +33,31 @@ public class FtpServerManager {
     }
 
     /**
+     * Standard SAF tree URI of the primary shared storage.
+     * Built manually - the SAF picker dialog is not available on many TV boxes.
+     */
+    public static Uri getPrimaryStorageTreeUri() {
+        return DocumentsContract.buildTreeDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:");
+    }
+
+    /**
      * Start the FTP server.
      *
-     * @param fullAccess true - use the whole shared storage (/storage/emulated/0),
+     * @param fullAccess true - the whole shared storage is exposed via SAF virtual paths;
      *                   false - use the app folder (always accessible, no permissions).
-     * @return the root folder actually used.
+     * @return the root folder actually used by the server.
      */
     public File start(int port, String password, boolean fullAccess) {
         stop();
 
         File root;
         if (fullAccess) {
-            root = new File(FULL_ACCESS_ROOT);
+            // Dummy physical root: ALL FTP paths resolve through SAF virtual paths,
+            // so subdirectories work via DocumentFile (works on Android TV boxes)
+            root = new File(context.getFilesDir(), "ftp_virtual_root");
+            if (!root.exists() && !root.mkdirs()) {
+                root = context.getFilesDir();
+            }
         } else {
             // App folder on shared storage - writable without any permissions
             File external = context.getExternalFilesDir(null);
@@ -62,6 +78,18 @@ public class FtpServerManager {
         server.setRootDirectory(root);
         server.setAutoDetectIp(true);
         server.setUserManager(createUserManager(password));
+
+        if (fullAccess) {
+            // Mount the primary storage tree URI at the FTP root.
+            // takePermission=false: the tree URI is built manually (no SAF picker on TV boxes),
+            // access is allowed by the storage permission the user granted.
+            try {
+                server.mountVirtualPath("/", getPrimaryStorageTreeUri(), false);
+                Log.i(TAG, "Virtual path mounted for full storage access");
+            } catch (Exception e) {
+                Log.e(TAG, "mountVirtualPath failed", e);
+            }
+        }
 
         this.ftpServer = server;
         return root;

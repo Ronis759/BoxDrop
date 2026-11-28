@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
     private Button fullAccessButton;
     private ImageView qrImageView;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private boolean pendingStart = false;
     private boolean fullAccess = false;
 
     @Override
@@ -107,13 +108,17 @@ public class MainActivity extends Activity {
         fullAccessButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                pendingStart = false;
                 requestFullAccess();
             }
         });
 
         // First launch: if full storage access is not granted yet,
         // immediately open the system settings where the user can allow it
-        checkAndRequestFullAccess();
+        refreshFullAccessState();
+        if (!fullAccess) {
+            requestFullAccess();
+        }
     }
 
     @Override
@@ -121,6 +126,11 @@ public class MainActivity extends Activity {
         super.onResume();
         // User returned from settings - refresh the permission state
         refreshFullAccessState();
+        // Continue the pending start (user pressed Start, went to settings, came back)
+        if (pendingStart && fullAccess) {
+            pendingStart = false;
+            startServerNow();
+        }
     }
 
     private void refreshFullAccessState() {
@@ -145,15 +155,11 @@ public class MainActivity extends Activity {
 
     // ===== Full storage access =====
 
-    private void checkAndRequestFullAccess() {
-        refreshFullAccessState();
-        if (!fullAccess) {
-            // Immediately open the system settings so the user can grant access
-            requestFullAccess();
-        }
-    }
-
-    private void requestFullAccess() {
+    /**
+     * Opens the system settings for full storage access.
+     * Returns true when a settings screen or permission dialog was opened.
+     */
+    private boolean requestFullAccess() {
         boolean opened = false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
@@ -179,6 +185,7 @@ public class MainActivity extends Activity {
         if (!opened) {
             Toast.makeText(this, R.string.full_access_open_fail, Toast.LENGTH_LONG).show();
         }
+        return opened;
     }
 
     @Override
@@ -187,7 +194,12 @@ public class MainActivity extends Activity {
             refreshFullAccessState();
             if (fullAccess) {
                 Toast.makeText(this, R.string.full_access_on, Toast.LENGTH_SHORT).show();
+                if (pendingStart) {
+                    pendingStart = false;
+                    startServerNow();
+                }
             } else {
+                pendingStart = false;
                 Toast.makeText(this, R.string.storage_denied, Toast.LENGTH_LONG).show();
             }
         } else {
@@ -200,6 +212,23 @@ public class MainActivity extends Activity {
     private void startFtpServer() {
         refreshFullAccessState();
 
+        if (!fullAccess) {
+            // Without storage access folders will be empty - ask for permission first
+            pendingStart = true;
+            Toast.makeText(this, R.string.need_access_warning, Toast.LENGTH_LONG).show();
+            boolean opened = requestFullAccess();
+            if (!opened) {
+                // Settings cannot be opened on this box - fall back to the app folder and start
+                pendingStart = false;
+                startServerNow();
+            }
+            return;
+        }
+
+        startServerNow();
+    }
+
+    private void startServerNow() {
         int port;
         try {
             port = Integer.parseInt(portEditText.getText().toString().trim());
@@ -227,12 +256,13 @@ public class MainActivity extends Activity {
 
         List<String> ips = ftpServerManager.getAllIps();
         String ipDisplay = ips.isEmpty() ? "127.0.0.1" : TextUtils.join("  /  ", ips);
+        String folderDisplay = fullAccess ? FtpServerManager.FULL_ACCESS_ROOT : root.getAbsolutePath();
         String folderName = fullAccess ? getString(R.string.full_storage) : getString(R.string.app_folder_only);
         statusTextView.setText(getString(R.string.status_running, ipDisplay, port)
                 + "\n"
                 + getString(R.string.status_creds, FtpServerManager.USER_NAME, password)
                 + "\n"
-                + getString(R.string.folder_line, root.getAbsolutePath())
+                + getString(R.string.folder_line, folderDisplay)
                 + " (" + folderName + ")");
 
         String qrIp = ips.isEmpty() ? "127.0.0.1" : ips.get(0);
