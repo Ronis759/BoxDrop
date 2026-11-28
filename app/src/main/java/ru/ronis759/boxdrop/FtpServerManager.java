@@ -1,12 +1,13 @@
 package ru.ronis759.boxdrop;
 
 import android.content.Context;
-import android.os.Environment;
+import android.net.Uri;
 import android.util.Log;
 import com.stupidbeauty.ftpserver.lib.ErrorListener;
 import com.stupidbeauty.ftpserver.lib.FtpServer;
 import com.stupidbeauty.ftpserver.lib.UserManager;
 
+import java.io.File;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -27,8 +28,27 @@ public class FtpServerManager {
         this.context = context;
     }
 
-    public void start(int port, String password) {
+    /**
+     * Start the FTP server.
+     *
+     * @param treeUri SAF tree URI chosen by the user (gives full storage access),
+     *                or null to use the app-private folder as root.
+     */
+    public void start(int port, String password, Uri treeUri) {
         stop();
+
+        File root;
+        if (treeUri != null) {
+            // Real path is used for path resolution; SAF access is mounted below
+            root = new File("/storage/emulated/0");
+        } else {
+            // Fallback: app-private folder (always accessible, no permissions needed)
+            File external = context.getExternalFilesDir(null);
+            root = external != null ? external : new File(context.getFilesDir(), "ftp");
+            if (!root.exists() && !root.mkdirs()) {
+                root = context.getFilesDir();
+            }
+        }
 
         FtpServer server = new FtpServer("0.0.0.0", port, context, true, new ErrorListener() {
             @Override
@@ -37,9 +57,18 @@ public class FtpServerManager {
             }
         }, getCurrentIp());
 
-        server.setRootDirectory(Environment.getExternalStorageDirectory());
+        server.setRootDirectory(root);
         server.setAutoDetectIp(true);
         server.setUserManager(createUserManager(password));
+
+        if (treeUri != null) {
+            // Mount the SAF tree URI at the FTP root - gives read/write access via DocumentFile
+            try {
+                server.mountVirtualPath("/", treeUri);
+            } catch (Exception e) {
+                Log.e(TAG, "mountVirtualPath failed", e);
+            }
+        }
 
         this.ftpServer = server;
     }

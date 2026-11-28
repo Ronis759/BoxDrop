@@ -58,6 +58,13 @@
         android:layout_marginTop="8dp"
         android:text="@string/stop_server" />
 
+    <Button
+        android:id="@+id/pickFolderButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/choose_folder_btn" />
+
     <ImageView
         android:id="@+id/qrImageView"
         android:layout_width="200dp"
