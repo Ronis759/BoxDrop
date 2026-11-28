@@ -1,20 +1,25 @@
 package ru.ronis759.boxdrop;
 
+import android.Manifest;
+import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.app.Activity;
 
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
@@ -27,6 +32,7 @@ import org.json.JSONObject;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
 public class MainActivity extends Activity {
@@ -37,6 +43,8 @@ public class MainActivity extends Activity {
     public static final String DEFAULT_PORT = "2121";
     public static final String DEFAULT_PASSWORD = "boxdrop";
     public static final String GITHUB_LATEST_RELEASE = "https://api.github.com/repos/Ronis759/BoxDrop/releases/latest";
+
+    private static final int REQUEST_WRITE_STORAGE = 1001;
 
     private FtpServerManager ftpServerManager;
     private TextView statusTextView;
@@ -97,6 +105,12 @@ public class MainActivity extends Activity {
     }
 
     private void startFtpServer() {
+        // Storage access is required to list and copy files
+        if (!hasStoragePermission()) {
+            requestStoragePermission();
+            return;
+        }
+
         int port;
         try {
             port = Integer.parseInt(portEditText.getText().toString().trim());
@@ -114,10 +128,51 @@ public class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         prefs.edit().putString(KEY_PORT, String.valueOf(port)).putString(KEY_PASSWORD, password).apply();
 
-        String ip = ftpServerManager.getCurrentIp();
-        statusTextView.setText(getString(R.string.status_running, ip, port));
+        List<String> ips = ftpServerManager.getAllIps();
+        String ipDisplay = ips.isEmpty() ? "127.0.0.1" : TextUtils.join("  /  ", ips);
+        statusTextView.setText(getString(R.string.status_running, ipDisplay, port));
 
-        generateQrCode("ftp://boxdrop:" + password + "@" + ip + ":" + port);
+        String qrIp = ips.isEmpty() ? "127.0.0.1" : ips.get(0);
+        generateQrCode("ftp://" + FtpServerManager.USER_NAME + ":" + password + "@" + qrIp + ":" + port);
+    }
+
+    private boolean hasStoragePermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
+    }
+
+    private void requestStoragePermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+            } catch (Exception e) {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            }
+            Toast.makeText(this, R.string.grant_all_files, Toast.LENGTH_LONG).show();
+        } else {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_WRITE_STORAGE);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQUEST_WRITE_STORAGE) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                startFtpServer();
+            } else {
+                Toast.makeText(this, R.string.storage_denied, Toast.LENGTH_LONG).show();
+            }
+        } else {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        }
     }
 
     private void stopFtpServer() {
