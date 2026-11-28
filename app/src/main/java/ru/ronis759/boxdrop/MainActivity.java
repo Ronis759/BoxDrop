@@ -64,8 +64,6 @@ public class MainActivity extends Activity {
     private Button fullAccessButton;
     private ImageView qrImageView;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private boolean pendingStart = false;
-    private boolean pendingFullAccess = false;
     private boolean fullAccess = false;
 
     @Override
@@ -109,28 +107,31 @@ public class MainActivity extends Activity {
         fullAccessButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                enableFullAccess();
+                requestFullAccess();
             }
         });
+
+        // First launch: if full storage access is not granted yet,
+        // immediately open the system settings where the user can allow it
+        checkAndRequestFullAccess();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        // When the user returns from the full access settings page
-        if (pendingFullAccess && hasStoragePermission()) {
-            pendingFullAccess = false;
-            fullAccess = true;
-            Toast.makeText(this, R.string.full_access_on, Toast.LENGTH_SHORT).show();
-            if (ftpServerManager.isRunning()) {
-                restartServer();
-            }
+        // User returned from settings - refresh the permission state
+        refreshFullAccessState();
+    }
+
+    private void refreshFullAccessState() {
+        boolean hasPermission;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            hasPermission = Environment.isExternalStorageManager();
+        } else {
+            hasPermission = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    == PackageManager.PERMISSION_GRANTED;
         }
-        // Continue the pending start
-        if (pendingStart) {
-            pendingStart = false;
-            startServerNow();
-        }
+        fullAccess = hasPermission;
     }
 
     private void loadSettings() {
@@ -142,13 +143,63 @@ public class MainActivity extends Activity {
         statusTextView.setText(R.string.status_stopped);
     }
 
+    // ===== Full storage access =====
+
+    private void checkAndRequestFullAccess() {
+        refreshFullAccessState();
+        if (!fullAccess) {
+            // Immediately open the system settings so the user can grant access
+            requestFullAccess();
+        }
+    }
+
+    private void requestFullAccess() {
+        boolean opened = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+                Toast.makeText(this, R.string.full_access_settings_hint, Toast.LENGTH_LONG).show();
+                opened = true;
+            } catch (Exception e1) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    Toast.makeText(this, R.string.full_access_settings_hint, Toast.LENGTH_LONG).show();
+                    opened = true;
+                } catch (Exception e2) {
+                    opened = false;
+                }
+            }
+        } else {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_WRITE_STORAGE);
+            opened = true;
+        }
+
+        if (!opened) {
+            Toast.makeText(this, R.string.full_access_open_fail, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQUEST_WRITE_STORAGE) {
+            refreshFullAccessState();
+            if (fullAccess) {
+                Toast.makeText(this, R.string.full_access_on, Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, R.string.storage_denied, Toast.LENGTH_LONG).show();
+            }
+        } else {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        }
+    }
+
     // ===== FTP server =====
 
     private void startFtpServer() {
-        startServerNow();
-    }
+        refreshFullAccessState();
 
-    private void startServerNow() {
         int port;
         try {
             port = Integer.parseInt(portEditText.getText().toString().trim());
@@ -166,7 +217,6 @@ public class MainActivity extends Activity {
         try {
             root = ftpServerManager.start(port, password, fullAccess);
         } catch (Exception e) {
-            // Show the error on screen instead of crashing
             statusTextView.setText(getString(R.string.start_error, e.toString()));
             Toast.makeText(this, getString(R.string.start_error, e.getMessage()), Toast.LENGTH_LONG).show();
             return;
@@ -177,115 +227,16 @@ public class MainActivity extends Activity {
 
         List<String> ips = ftpServerManager.getAllIps();
         String ipDisplay = ips.isEmpty() ? "127.0.0.1" : TextUtils.join("  /  ", ips);
+        String folderName = fullAccess ? getString(R.string.full_storage) : getString(R.string.app_folder_only);
         statusTextView.setText(getString(R.string.status_running, ipDisplay, port)
                 + "\n"
                 + getString(R.string.status_creds, FtpServerManager.USER_NAME, password)
                 + "\n"
-                + getString(R.string.folder_line, root.getAbsolutePath()));
+                + getString(R.string.folder_line, root.getAbsolutePath())
+                + " (" + folderName + ")");
 
         String qrIp = ips.isEmpty() ? "127.0.0.1" : ips.get(0);
         generateQrCode("ftp://" + FtpServerManager.USER_NAME + ":" + password + "@" + qrIp + ":" + port);
-    }
-
-    private void restartServer() {
-        if (!ftpServerManager.isRunning()) {
-            return;
-        }
-        int port;
-        try {
-            port = Integer.parseInt(portEditText.getText().toString().trim());
-        } catch (Exception e) {
-            return;
-        }
-        String password = passwordEditText.getText().toString().trim();
-        File root;
-        try {
-            root = ftpServerManager.start(port, password, fullAccess);
-        } catch (Exception e) {
-            statusTextView.setText(getString(R.string.start_error, e.toString()));
-            return;
-        }
-        List<String> ips = ftpServerManager.getAllIps();
-        String ipDisplay = ips.isEmpty() ? "127.0.0.1" : TextUtils.join("  /  ", ips);
-        statusTextView.setText(getString(R.string.status_running, ipDisplay, port)
-                + "\n"
-                + getString(R.string.status_creds, FtpServerManager.USER_NAME, password)
-                + "\n"
-                + getString(R.string.folder_line, root.getAbsolutePath()));
-    }
-
-    // ===== Full storage access =====
-
-    private void enableFullAccess() {
-        if (hasStoragePermission()) {
-            fullAccess = true;
-            Toast.makeText(this, R.string.full_access_on, Toast.LENGTH_SHORT).show();
-            if (ftpServerManager.isRunning()) {
-                restartServer();
-            }
-            return;
-        }
-        pendingFullAccess = true;
-        boolean opened = requestStoragePermission();
-        if (!opened) {
-            pendingFullAccess = false;
-            Toast.makeText(this, R.string.full_access_open_fail, Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private boolean hasStoragePermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            return Environment.isExternalStorageManager();
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    == PackageManager.PERMISSION_GRANTED;
-        }
-        return true;
-    }
-
-    /**
-     * Best-effort storage permission request.
-     * Returns true when a settings screen or permission dialog was opened.
-     */
-    private boolean requestStoragePermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
-                startActivity(intent);
-                Toast.makeText(this, R.string.full_access_settings_hint, Toast.LENGTH_LONG).show();
-                return true;
-            } catch (Exception e1) {
-                try {
-                    startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                    Toast.makeText(this, R.string.full_access_settings_hint, Toast.LENGTH_LONG).show();
-                    return true;
-                } catch (Exception e2) {
-                    return false;
-                }
-            }
-        } else {
-            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_WRITE_STORAGE);
-            return true;
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        if (requestCode == REQUEST_WRITE_STORAGE) {
-            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                fullAccess = true;
-                Toast.makeText(this, R.string.full_access_on, Toast.LENGTH_SHORT).show();
-                if (ftpServerManager.isRunning()) {
-                    restartServer();
-                }
-            } else {
-                Toast.makeText(this, R.string.storage_denied, Toast.LENGTH_LONG).show();
-            }
-        } else {
-            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        }
     }
 
     private void stopFtpServer() {
@@ -353,7 +304,6 @@ public class MainActivity extends Activity {
                         final String tagName = json.getString("tag_name");
                         final String htmlUrl = json.getString("html_url");
 
-                        // Find the APK download URL among release assets
                         String apkUrl = null;
                         try {
                             JSONArray assets = json.getJSONArray("assets");
@@ -415,7 +365,6 @@ public class MainActivity extends Activity {
                 .setMessage(getString(R.string.update_found_dl, tagName));
 
         if (downloadUrl != null) {
-            // In-app download and install
             builder.setPositiveButton(R.string.update_download_install, new android.content.DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(android.content.DialogInterface dialog, int which) {
@@ -442,12 +391,10 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 try {
-                    // Download into the app-private update folder
                     File dir = new File(getExternalFilesDir(null), "update");
                     if (!dir.exists()) {
                         dir.mkdirs();
                     }
-                    // Clean old updates
                     File[] oldFiles = dir.listFiles();
                     if (oldFiles != null) {
                         for (File f : oldFiles) {
@@ -499,7 +446,6 @@ public class MainActivity extends Activity {
                     conn.disconnect();
 
                     if (!tmpFile.renameTo(apkFile)) {
-                        // Fallback: copy
                         FileInputStream fin = new FileInputStream(tmpFile);
                         FileOutputStream fout = new FileOutputStream(apkFile);
                         while ((count = fin.read(buffer)) != -1) {
@@ -560,7 +506,6 @@ public class MainActivity extends Activity {
             startActivity(install);
         } catch (Exception e) {
             e.printStackTrace();
-            // Likely "Install unknown apps" is not allowed - open the settings page
             try {
                 Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName()));

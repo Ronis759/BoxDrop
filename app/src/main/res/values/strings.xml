@@ -21,6 +21,8 @@
     <string name="full_access_on">Полный доступ включён — используется вся память</string>
     <string name="full_access_settings_hint">Разрешите доступ ко всем файлам и вернитесь в приложение</string>
     <string name="full_access_open_fail">Не удалось открыть настройки полного доступа. Файлы копируйте в папку приложения</string>
+    <string name="full_storage">вся память</string>
+    <string name="app_folder_only">папка приложения</string>
     <string name="pick_folder_hint">Выберите «Внутренняя память» (Internal storage) в следующем окне — это даст доступ ко всем файлам</string>
     <string name="folder_saved">Папка доступа сохранена</string>
     <string name="using_app_folder">Используется папка приложения (ограниченный доступ)</string>
